@@ -1,0 +1,47 @@
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+index c0943fb..359d622 100644
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -632,6 +632,18 @@ bool RandomPlayerbotMgr::IsAccountType(uint32 accountId, uint8 accountType)
+     return result != nullptr;
+ }
+
++// ashenvale patch: random bots never use a race the server blocks for character creation
++// (CharacterCreating.Disabled.RaceMask, for example Blood Elf and Draenei on a vanilla-locked
++// server), nor a Death Knight while AiPlayerbot.DisableDeathKnightLogin is set. Checked both when
++// new bots are picked and when bots that were online before a restart are restored.
++static bool IsBlockedRandomBotCharacter(uint8 race, uint8 cls)
++{
++    if (race && ((1u << (race - 1)) & sWorld->getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED_RACEMASK)))
++        return true;
++
++    return sPlayerbotAIConfig.disableDeathKnightLogin && cls == CLASS_DEATH_KNIGHT;
++}
++
+ // Logs-in bots in 4 phases. Phase 1 logs Alliance bots up to how much is expected according to the faction ratio,
+ // and Phase 2 logs-in the remainder Horde bots to reach the total maxAllowedBotCount. If maxAllowedBotCount is not
+ // reached after Phase 2, the function goes back to log-in Alliance bots and reach maxAllowedBotCount. This is done
+@@ -741,7 +753,7 @@ uint32 RandomPlayerbotMgr::AddRandomBots()
+                 GetEventValue(charInfo.guid, "logout") ||
+                 GetPlayerBot(charInfo.guid) ||
+                 currentBots.contains(charInfo.guid) ||
+-                (sPlayerbotAIConfig.disableDeathKnightLogin && charInfo.rClass == CLASS_DEATH_KNIGHT))
++                IsBlockedRandomBotCharacter(charInfo.rRace, charInfo.rClass))
+             {
+                 return false;
+             }
+@@ -2258,7 +2270,14 @@ void RandomPlayerbotMgr::GetBots()
+             Field* fields = result->Fetch();
+             uint32 bot = fields[0].Get<uint32>();
+             if (GetEventValue(bot, "add"))
++            {
++                CharacterCacheEntry const* entry =
++                    sCharacterCache->GetCharacterCacheByGuid(ObjectGuid::Create<HighGuid::Player>(bot));
++                if (entry && IsBlockedRandomBotCharacter(entry->Race, entry->Class))
++                    continue;
++
+                 currentBots.insert(bot);
++            }
+
+             if (currentBots.size() >= maxAllowedBotCount)
+                 break;
