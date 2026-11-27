@@ -1,0 +1,8 @@
+# Exact source the server runs. One line per repo: target-dir  clone-url  commit
+# Collected on ashenvale 2026-11-27 (git remote get-url / rev-parse). No tracked files modified locally.
+# Lines starting with # are ignored.
+core  https://github.com/mod-playerbots/azerothcore-wotlk.git  efe123fab543c5faf3c477674ec17a18fd59f09f
+modules/mod-ah-bot-plus  https://github.com/NathanHandley/mod-ah-bot-plus.git  f685832994c825f90aa5a3dc0e1620aa568e875b
+modules/mod-dungeon-clear  https://github.com/jrad7/mod-dungeon-clear.git  0ed117bb67148091b37541e19c1ae8e19a5260d3
+modules/mod-individual-progression  https://github.com/ZhengPeiRu21/mod-individual-progression.git  df1016444abcc21d025885282799ba76bebea627
+modules/mod-playerbots  https://github.com/mod-playerbots/mod-playerbots.git  8d9f6aa6bc6d45f9ae0ee0675b9b1f8aa6937312

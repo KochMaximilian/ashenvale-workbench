@@ -1,0 +1,15 @@
+services:
+  ac-worldserver:
+    volumes:
+      # module configs, real .conf files (the .dist templates are never read by the server)
+      - ./ahbot-conf/mod_ahbot.conf:/azerothcore/env/dist/etc/modules/mod_ahbot.conf
+      - ./module-conf/individualProgression.conf:/azerothcore/env/dist/etc/modules/individualProgression.conf
+      - ./module-conf/playerbots.conf:/azerothcore/env/dist/etc/modules/playerbots.conf
+      - ./module-conf/mod_dungeon_clear.conf:/azerothcore/env/dist/etc/modules/mod_dungeon_clear.conf
+      # core config. Phase 2: gameplay settings now live in this file, not in env.
+      - ./core-conf/worldserver.conf:/azerothcore/env/dist/etc/worldserver.conf
+    environment:
+      # playerbots DATABASE settings. No module conf owns these, so they stay in env.
+      AC_PLAYERBOTS_UPDATES_ENABLE_DATABASES: "0"
+      AC_PLAYERBOTS_DATABASE_WORKER_THREADS: "1"
+      AC_PLAYERBOTS_DATABASE_SYNCH_THREADS: "1"
