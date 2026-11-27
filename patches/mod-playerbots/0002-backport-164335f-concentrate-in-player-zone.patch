@@ -1,0 +1,155 @@
+diff --git a/conf/playerbots.conf.dist b/conf/playerbots.conf.dist
+index 7c4846b..853b6b6 100644
+--- a/conf/playerbots.conf.dist
++++ b/conf/playerbots.conf.dist
+@@ -720,6 +720,12 @@ AiPlayerbot.RandomBotMaxLevel = 80
+ # Default: 0 (disabled)
+ AiPlayerbot.SyncLevelWithPlayers = 0
+
++# Concentrate randombots teleporting into level-appropriate open-world zones that hold a real
++# (non-GM) player. Falls back to normal teleporting behaviour when no player's zone matches.
++# Best paired with AiPlayerbot.SyncLevelWithPlayers.
++# Default: 0 (disabled)
++AiPlayerbot.RandomBotConcentrateInPlayerZone = 0
++
+ # Mark many quests ≤ bot level as complete (slows down bot creation)
+ # Default: 0 (disabled)
+ AiPlayerbot.PreQuests = 0
+diff --git a/src/Bot/RandomPlayerbotMgr.cpp b/src/Bot/RandomPlayerbotMgr.cpp
+index 10629c2..c0943fb 100644
+--- a/src/Bot/RandomPlayerbotMgr.cpp
++++ b/src/Bot/RandomPlayerbotMgr.cpp
+@@ -46,6 +46,8 @@
+ #include <ctime>
+ #include <iomanip>
+ #include <random>
++#include <set>
++#include <utility>
+
+ struct GuidClassRaceInfo
+ {
+@@ -1777,6 +1779,14 @@ void RandomPlayerbotMgr::RandomTeleportForLevel(Player* bot)
+         }
+     }
+     std::vector<WorldLocation> locs = sTravelMgr.GetTeleportLocations(bot);
++
++    if (sPlayerbotAIConfig.randomBotConcentrateInPlayerZone && !locs.empty())
++    {
++        std::vector<WorldLocation> playerZoneLocs = GetPlayerZoneTeleportLocations(locs, bot);
++        if (!playerZoneLocs.empty())
++            locs = std::move(playerZoneLocs);
++    }
++
+     if (!locs.empty())
+     {
+         RandomTeleport(bot, locs, false);
+@@ -1784,6 +1794,72 @@ void RandomPlayerbotMgr::RandomTeleportForLevel(Player* bot)
+     }
+ }
+
++// Returns the subset of teleport locations that lie in a zone currently occupied by a real
++// (non-GM) player, so random bots can be gathered where players actually are. Returns an empty
++// vector when no player is online or none of the locations match, letting the caller fall back
++// to the default world-wide behaviour.
++std::vector<WorldLocation> RandomPlayerbotMgr::GetPlayerZoneTeleportLocations(std::vector<WorldLocation> const& locs,
++                                                                              Player* bot)
++{
++    std::set<uint32> playerMaps;
++    std::set<std::pair<uint32, uint32>> playerMapZones;
++
++    // players only ever holds real (non random bot) players and is maintained on login/logout, so
++    // this is a pass over the online player list, not a world-wide scan.
++    for (Player* player : players)
++    {
++        if (!player || !player->IsInWorld() || player->IsGameMaster())
++            continue;
++
++        Map* map = player->GetMap();
++        if (!map)
++            continue;
++
++        // Instanceable maps (dungeons, raids, battlegrounds, arenas) are never valid targets: a
++        // WorldLocation carries no instance id, so a bot would be sent to another instance of the
++        // same map rather than to the player.
++        if (map->Instanceable())
++            continue;
++
++        // Resolve the player zone the same way as the candidate locations below (unphased terrain),
++        // so a player standing in a phased area still matches its underlying zone.
++        uint32 zoneId = map->GetZoneId(PHASEMASK_NORMAL, player->GetPositionX(), player->GetPositionY(),
++                                       player->GetPositionZ());
++        playerMaps.insert(map->GetId());
++        playerMapZones.insert(std::make_pair(map->GetId(), zoneId));
++    }
++
++    std::vector<WorldLocation> filtered;
++    if (playerMapZones.empty())
++        return filtered;
++
++    for (WorldLocation const& loc : locs)
++    {
++        if (playerMaps.find(loc.GetMapId()) == playerMaps.end())
++            continue;
++
++        uint32 zoneId = sMapMgr->GetZoneId(PHASEMASK_NORMAL, loc);
++        if (playerMapZones.find(std::make_pair(loc.GetMapId(), zoneId)) == playerMapZones.end())
++            continue;
++
++        // Skip enemy-faction zones, matching the check in RandomTeleport. This has to be done here:
++        // the caller only falls back to normal teleporting when the filtered set is empty, so keeping
++        // a hostile location would let the downstream team check drain the set and strand the bot.
++        if (AreaTableEntry const* zone = sAreaTableStore.LookupEntry(zoneId))
++        {
++            if (zone->team == 4 && bot->GetTeamId() == TEAM_ALLIANCE)
++                continue;
++
++            if (zone->team == 2 && bot->GetTeamId() == TEAM_HORDE)
++                continue;
++        }
++
++        filtered.push_back(loc);
++    }
++
++    return filtered;
++}
++
+ void RandomPlayerbotMgr::RandomTeleportGrindForLevel(Player* bot)
+ {
+     if (bot->InBattleground())
+diff --git a/src/Bot/RandomPlayerbotMgr.h b/src/Bot/RandomPlayerbotMgr.h
+index 05a3e94..8693d7b 100644
+--- a/src/Bot/RandomPlayerbotMgr.h
++++ b/src/Bot/RandomPlayerbotMgr.h
+@@ -240,6 +240,7 @@ private:
+     void RandomTeleport(Player* bot);
+     void RandomTeleport(Player* bot, std::vector<WorldLocation>& locs, bool hearth = false);
+     uint32 GetZoneLevel(uint16 mapId, float teleX, float teleY, float teleZ);
++    std::vector<WorldLocation> GetPlayerZoneTeleportLocations(std::vector<WorldLocation> const& locs, Player* bot);
+     typedef void (RandomPlayerbotMgr::*ConsoleCommandHandler)(Player*);
+     std::vector<Player*> players;
+     uint32 processTicks;
+diff --git a/src/PlayerbotAIConfig.cpp b/src/PlayerbotAIConfig.cpp
+index 23f6fa7..2efed7a 100644
+--- a/src/PlayerbotAIConfig.cpp
++++ b/src/PlayerbotAIConfig.cpp
+@@ -735,6 +735,8 @@ bool PlayerbotAIConfig::Initialize()
+     RpgStatusProbWeight[RPG_OUTDOOR_PVP] = sConfigMgr->GetOption<int32>("AiPlayerbot.RpgStatusProbWeight.OutdoorPvp", 10);
+
+     syncLevelWithPlayers = sConfigMgr->GetOption<bool>("AiPlayerbot.SyncLevelWithPlayers", false);
++    randomBotConcentrateInPlayerZone =
++        sConfigMgr->GetOption<bool>("AiPlayerbot.RandomBotConcentrateInPlayerZone", false);
+     randomBotGroupNearby = sConfigMgr->GetOption<bool>("AiPlayerbot.RandomBotGroupNearby", false);
+
+     // arena
+diff --git a/src/PlayerbotAIConfig.h b/src/PlayerbotAIConfig.h
+index 2a1c320..5efae39 100644
+--- a/src/PlayerbotAIConfig.h
++++ b/src/PlayerbotAIConfig.h
+@@ -391,6 +391,7 @@ public:
+     bool enableNewRpgStrategy;
+     std::unordered_map<NewRpgStatus, uint32> RpgStatusProbWeight;
+     bool syncLevelWithPlayers;
++    bool randomBotConcentrateInPlayerZone;
+     bool autoLearnQuestSpells;
+     bool autoTeleportForLevel;
+     bool randomBotGroupNearby;

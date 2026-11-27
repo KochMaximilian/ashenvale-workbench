@@ -1,0 +1,14 @@
+--- a/src/Bot/RandomBotLevelMgr.cpp
++++ b/src/Bot/RandomBotLevelMgr.cpp
+@@ -349,6 +349,11 @@
+         tempFactory.InitTalentsTree(false, true, true);
+     }
+
++    // ashenvale patch: move the bot to a zone that fits its new level right away. Without this the
++    // bot stays where it was (for example a new level 3 bot in Silithus) until its next random
++    // teleport, which only fires while the bot is idle and can take hours.
++    sRandomPlayerbotMgr.RandomTeleportForLevel(bot);
++
+     PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot);
+     LOG_TRACE("playerbots",
+         "[RandomBotLevelMgr] AdjustBotToRange: {} Bot '{}' - {} ({}) adjusted to level {} (target range {}-{}).",
